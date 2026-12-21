@@ -92,6 +92,13 @@ type Candidate = {
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value))
 
+const SENTENCE_END = /[.!?…]["'”’)\]]?$/
+
+/** True when the text finishes a sentence (ends with . ! ? …). */
+function endsSentence(text: string): boolean {
+  return SENTENCE_END.test(text.trim())
+}
+
 function splitSentences(text: string): string[] {
   return text
     .split(/(?<=[.!?…])\s+/)
@@ -181,7 +188,7 @@ function scoreWindow(
 
   // Complete sentences.
   const badStart = /^[a-z]/.test(trimmed) || BAD_START.test(trimmed)
-  const goodEnd = /[.!?…]["'”’)\]]?$/.test(trimmed)
+  const goodEnd = endsSentence(trimmed)
   if (badStart) add('Awal terpotong atau kata pengisi', -10)
   if (!goodEnd) add('Akhir kalimat terpotong', -6)
   if (!badStart && goodEnd) add('Kalimat utuh', 6)
@@ -314,12 +321,60 @@ export function detectHooks(
       end = usable[j]!.end
     }
 
+    // End on a finished sentence. Extend to the nearest segment that ends
+    // with . ! ? … when it still fits in the max clip length. If none fits,
+    // fall back to the last finished sentence inside the window, so the clip
+    // does not stop in the middle of a word or sentence.
+    if (!endsSentence(usable[j]!.text)) {
+      let sentenceEnd = -1
+      for (let k = j + 1; k < usable.length; k++) {
+        if (usable[k]!.end - first.start > MAX_CLIP_SECONDS) break
+        if (endsSentence(usable[k]!.text)) {
+          sentenceEnd = k
+          break
+        }
+      }
+      if (sentenceEnd > j) {
+        j = sentenceEnd
+        end = usable[j]!.end
+      } else {
+        for (let k = j; k > i; k--) {
+          if (
+            endsSentence(usable[k]!.text) &&
+            usable[k]!.end - first.start >= MIN_CLIP_SECONDS * 0.6
+          ) {
+            j = k
+            end = usable[j]!.end
+            break
+          }
+        }
+      }
+    }
+
+    // Do not start in the middle of a sentence: skip a leading fragment that
+    // continues the previous segment, or that opens with a conjunction.
+    while (i < j) {
+      const text = usable[i]!.text.trim()
+      const prev = i > 0 ? usable[i - 1]! : null
+      const continuesPrev = Boolean(
+        prev &&
+          /^[a-z]/.test(text) &&
+          usable[i]!.start - prev.end < 1.5 &&
+          !endsSentence(prev.text),
+      )
+      const midSentence = continuesPrev || BAD_START.test(text)
+      if (!midSentence) break
+      if (usable[j]!.end - usable[i + 1]!.start < MIN_CLIP_SECONDS * 0.75) break
+      i += 1
+    }
+    end = usable[j]!.end
+
     const text = usable
       .slice(i, j + 1)
       .map((segment) => segment.text.trim())
       .join(' ')
     if (text.split(/\s+/).length < 8) continue
-    const start = first.start
+    const start = usable[i]!.start
     const { score, signals } = scoreWindow(text, start, end, total)
     candidates.push({
       start: Math.round(start * 10) / 10,

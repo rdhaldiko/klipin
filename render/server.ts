@@ -39,6 +39,10 @@ const OUT_H = 1920
 const TARGET_ASPECT = 9 / 16
 const SAMPLE_FPS = 4
 const KEY_FPS = 2
+// Small padding around each clip so the first and last word are not clipped
+// when transcript timestamps are a little early or late.
+const HEAD_PAD_SECONDS = 0.15
+const TAIL_PAD_SECONDS = 0.45
 
 type HookInput = { rank: number; start: number; end: number; title: string }
 type JobRequest = { analysisId: string; videoId: string; hooks: HookInput[] }
@@ -318,8 +322,14 @@ async function renderClip(
   if (!clip) return
   const jobDir = path.join(JOBS_DIR, job.id)
   await mkdir(jobDir, { recursive: true })
-  const safeStart = Math.max(0, Math.min(hook.start, info.duration - 0.2))
-  const safeEnd = Math.max(safeStart + 0.2, Math.min(hook.end, info.duration))
+  const safeStart = Math.max(
+    0,
+    Math.min(hook.start, info.duration - 0.2) - HEAD_PAD_SECONDS,
+  )
+  const safeEnd = Math.max(
+    safeStart + 0.2,
+    Math.min(hook.end + TAIL_PAD_SECONDS, info.duration),
+  )
   const duration = safeEnd - safeStart
   const outPath = path.join(jobDir, `clip-${hook.rank}.mp4`)
   const tmpOut = path.join(jobDir, `clip-${hook.rank}.part`)

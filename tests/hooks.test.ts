@@ -67,6 +67,36 @@ describe('hook detection', () => {
   test('returns no hooks for an empty transcript', () => {
     expect(detectHooks([], 600)).toEqual([])
   })
+
+  test('clip ends on a finished sentence and skips a mid-sentence start', () => {
+    const segments: TranscriptSegment[] = [
+      clip(0, 4, 'Kita mulai dari awal.'),
+      clip(4, 8, 'dan ini masih sambungan kalimat yang'),
+      clip(8, 12, 'Why do most people fail at building habits?'),
+      clip(12, 16, 'The secret is dopamine and most people'),
+      clip(16, 20, 'never change because they do not'),
+      clip(20, 24, 'understand how habits really work.'),
+      clip(24, 28, 'and then they give up after'),
+      clip(28, 32, 'a few weeks of trying'),
+      clip(32, 36, 'Next sentence closes here.'),
+    ]
+    for (let i = 9; i < 150; i++) {
+      const start = i * 4
+      segments.push(
+        clip(start, start + 4, 'The weather was calm and the day went on as usual.'),
+      )
+    }
+    const hooks = detectHooks(segments, 600)
+    const hook = hooks.find((item) => item.quote.includes('Why do most people fail'))
+    expect(hook).toBeDefined()
+    // The 22-second window stopped at 32, in the middle of a sentence; the
+    // clip must continue to 36 where the sentence is finished.
+    expect(hook!.start).toBe(8)
+    expect(hook!.end).toBe(36)
+    expect(hook!.quote.endsWith('Next sentence closes here.')).toBe(true)
+    // No hook starts with a conjunction from the middle of a sentence.
+    for (const item of hooks) expect(item.quote.startsWith('dan ')).toBe(false)
+  })
 })
 
 describe('transcript parsing', () => {
