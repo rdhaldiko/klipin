@@ -80,6 +80,14 @@ export async function startRenderJob(
       start: hook.start,
       end: hook.end,
       title: hook.title,
+      // Transcript segments that fall inside this hook become burned-in captions.
+      captions: analysis.transcript
+        .filter((segment) => segment.end > hook.start && segment.start < hook.end)
+        .map((segment) => ({
+          start: Math.max(segment.start, hook.start),
+          end: Math.min(segment.end, hook.end),
+          text: segment.text,
+        })),
     })),
   }
   const response = await callRender(env, '/jobs', {

@@ -92,6 +92,8 @@ perlu env apa pun.
   ffmpeg menjadi 1080×1920.
 - `render/track.py` — pelacak wajah utama (YuNet, cadangan Haar cascade) dan
   objek bergerak (selisih frame), menghasilkan jalur kamera yang dihaluskan.
+- `render/captions.ts` — pembuat berkas subtitle ASS dari transcript hook,
+  dengan pembungkusan baris dan ukuran huruf yang dijamin muat di frame.
 - `src/client/main.tsx` — UI React: hasil, kartu klip (putar segmen YouTube,
   rincian skor, salin naskah, unduh `.srt`), tombol render 9:16 beserta
   progresnya, pemutar dan unduhan `.mp4`, timeline transcript, riwayat.
@@ -104,8 +106,12 @@ dirender menjadi berkas MP4 portrait 9:16 (lihat di bawah).
 Tombol **Buat semua klip 9:16** mengunduh video sumber dengan
 [yt-dlp](https://github.com/yt-dlp/yt-dlp), memotong tiap hook dengan ffmpeg,
 lalu membingkai ulang ke 1080×1920 sambil mengikuti wajah utama (atau objek
-bergerak bila wajah tidak terdeteksi). Pekerjaan ini berjalan di layanan
-render lokal karena Cloudflare Worker tidak bisa menjalankan yt-dlp/ffmpeg.
+bergerak bila wajah tidak terdeteksi). Transcript tiap hook ikut dibakar
+sebagai caption di bagian bawah video (`render/captions.ts`): teks dibungkus
+otomatis ke beberapa baris, ukuran huruf mengecil untuk kalimat panjang, dan
+caption selalu berada di dalam area aman frame 1080×1920. Pekerjaan ini
+berjalan di layanan render lokal karena Cloudflare Worker tidak bisa
+menjalankan yt-dlp/ffmpeg.
 
 Kebutuhan di komputer ini:
 
