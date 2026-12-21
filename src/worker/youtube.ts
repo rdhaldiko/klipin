@@ -63,6 +63,15 @@ type CaptionTrack = {
   name?: { simpleText?: string; runs?: { text?: string }[] }
 }
 
+type CaptionTracklist = {
+  captionTracks?: CaptionTrack[]
+  audioTracks?: {
+    captionTrackIndices?: number[]
+    audioTrackId?: string
+  }[]
+  defaultAudioTrackIndex?: number
+}
+
 type PlayerResponse = {
   playabilityStatus?: { status?: string; reason?: string }
   videoDetails?: {
@@ -71,7 +80,7 @@ type PlayerResponse = {
     lengthSeconds?: string
   }
   captions?: {
-    playerCaptionsTracklistRenderer?: { captionTracks?: CaptionTrack[] }
+    playerCaptionsTracklistRenderer?: CaptionTracklist
   }
 }
 
@@ -197,17 +206,59 @@ async function fetchWatchPage(videoId: string): Promise<{
   return { html, player, cookies: cookies || null }
 }
 
-function orderedTracks(tracks: CaptionTrack[]): CaptionTrack[] {
+function normalizeLanguage(code: string): string {
+  const lang = code.toLowerCase().split(/[-_]/)[0] ?? ''
+  return lang === 'in' ? 'id' : lang
+}
+
+/**
+ * Finds the spoken language of the default audio track. YouTube returns one
+ * ASR track per language for multi-language videos, and translated tracks can
+ * come first (for example English for an Indonesian podcast). The first
+ * caption index of the default audio track, or the audioTrackId prefix
+ * (such as "id.4"), points at the original language.
+ */
+export function detectOriginalLanguage(tracklist: CaptionTracklist | undefined): string | null {
+  if (!tracklist) return null
+  const tracks = tracklist.captionTracks ?? []
+  const audio = tracklist.audioTracks ?? []
+  const preferred = audio[tracklist.defaultAudioTrackIndex ?? 0] ?? audio[0]
+  const firstIndex = preferred?.captionTrackIndices?.[0]
+  if (typeof firstIndex === 'number') {
+    const code = tracks[firstIndex]?.languageCode
+    if (code) return normalizeLanguage(code)
+  }
+  const fromId = preferred?.audioTrackId?.split('.')[0]
+  if (fromId) {
+    const lang = normalizeLanguage(fromId)
+    if (lang) return lang
+  }
+  return null
+}
+
+/**
+ * Orders caption tracks: the original spoken language first (manual captions
+ * before auto-generated), then other languages as fallback.
+ */
+export function orderedTracks(
+  tracks: CaptionTrack[],
+  originalLanguage: string | null = null,
+): CaptionTrack[] {
   const manual = tracks.filter((track) => track.kind !== 'asr')
   const auto = tracks.filter((track) => track.kind === 'asr')
   const score = (track: CaptionTrack) => {
-    const lang = (track.languageCode ?? '').toLowerCase()
-    if (lang === 'en') return 0
-    if (lang.startsWith('en')) return 1
-    if (lang === 'id' || lang.startsWith('id-') || lang === 'in') return 1
+    const lang = normalizeLanguage(track.languageCode ?? '')
+    if (originalLanguage) return lang === originalLanguage ? 0 : 1
+    if (lang === 'id') return 0
+    if (lang === 'en') return 1
     return 2
   }
-  return [...manual.sort((a, b) => score(a) - score(b)), ...auto.sort((a, b) => score(a) - score(b))]
+  const byScore = (a: CaptionTrack, b: CaptionTrack) => score(a) - score(b)
+  return [...manual.sort(byScore), ...auto.sort(byScore)]
+}
+
+function tracklistOf(player: PlayerResponse | null): CaptionTracklist | undefined {
+  return player?.captions?.playerCaptionsTracklistRenderer
 }
 
 async function cuesFromTrack(
@@ -432,6 +483,7 @@ export async function loadFromYouTube(videoId: string): Promise<{
   let captionUserAgent = UA
   const watchTracks = orderedTracks(
     player?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [],
+    detectOriginalLanguage(tracklistOf(player)),
   )
 
   if (!watchOk) {
@@ -473,6 +525,7 @@ export async function loadFromYouTube(videoId: string): Promise<{
       tracks = orderedTracks(
         mobile.player.captions?.playerCaptionsTracklistRenderer?.captionTracks ??
           [],
+        detectOriginalLanguage(tracklistOf(mobile.player)),
       )
       for (const track of tracks) {
         cues = await cuesFromTrack(track, captionUserAgent)
