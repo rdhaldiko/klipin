@@ -17,7 +17,6 @@ import type {
   RenderJob,
   TrackedBy,
 } from '../src/shared/types'
-import { buildAss, type CaptionCue } from './captions'
 
 const ROOT = path.resolve(import.meta.dir, '..')
 const DATA_DIR = path.resolve(process.env.KLIPIN_DATA_DIR || path.join(ROOT, '.klipin-data'))
@@ -41,13 +40,7 @@ const TARGET_ASPECT = 9 / 16
 const SAMPLE_FPS = 4
 const KEY_FPS = 2
 
-type HookInput = {
-  rank: number
-  start: number
-  end: number
-  title: string
-  captions: CaptionCue[]
-}
+type HookInput = { rank: number; start: number; end: number; title: string }
 type JobRequest = { analysisId: string; videoId: string; hooks: HookInput[] }
 type SourceInfo = { width: number; height: number; duration: number }
 type TrackData = {
@@ -282,7 +275,7 @@ function buildOffsetExpr(
   return expr
 }
 
-function buildFilter(track: TrackData, info: SourceInfo, assFile?: string): string {
+function buildFilter(track: TrackData, info: SourceInfo): string {
   const axis: 'x' | 'y' = info.width / info.height > TARGET_ASPECT ? 'x' : 'y'
   const dense = track.points.filter(
     (point) =>
@@ -308,8 +301,7 @@ function buildFilter(track: TrackData, info: SourceInfo, assFile?: string): stri
     const expr = buildOffsetExpr(points, info.height, cropH)
     crop = `crop=w=${cropW}:h=${cropH}:x=0:y='${expr}'`
   }
-  const burn = assFile ? `,ass=filename=${assFile}` : ''
-  return `[0:v]${crop},scale=${OUT_W}:${OUT_H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${OUT_W}:${OUT_H},setsar=1${burn}[v]`
+  return `[0:v]${crop},scale=${OUT_W}:${OUT_H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${OUT_W}:${OUT_H},setsar=1[v]`
 }
 
 async function cleanupFiles(files: string[]): Promise<void> {
@@ -333,8 +325,6 @@ async function renderClip(
   const tmpOut = path.join(jobDir, `clip-${hook.rank}.part`)
   const trackPath = path.join(jobDir, `clip-${hook.rank}.track.json`)
   const filterPath = path.join(jobDir, `clip-${hook.rank}.filter.txt`)
-  const assName = `clip-${hook.rank}.ass`
-  const assPath = path.join(jobDir, assName)
 
   clip.status = 'rendering'
   clip.phase = 'Melacak wajah'
@@ -400,13 +390,7 @@ async function renderClip(
   clip.progress = 32
   await touch(job, true)
 
-  // Burn captions from the transcript into the clip. The ASS file lives next
-  // to the clip and the ffmpeg filter refers to it by name (cwd = jobDir), so
-  // Windows drive letters never need escaping inside the filter.
-  const ass = buildAss(hook.captions, safeStart, duration)
-  if (ass) await writeFile(assPath, ass, 'utf8')
-  else await rm(assPath, { force: true })
-  await writeFile(filterPath, buildFilter(track, info, ass ? assName : undefined), 'utf8')
+  await writeFile(filterPath, buildFilter(track, info), 'utf8')
   await rm(tmpOut, { force: true })
   let lastProgressPush = 0
   const ffmpeg = await run(
@@ -452,7 +436,6 @@ async function renderClip(
       tmpOut,
     ],
     {
-      cwd: jobDir,
       onStdout: (line) => {
         const match = /^out_time_(?:us|ms)=(\d+)/.exec(line.trim())
         if (!match) return
@@ -467,7 +450,7 @@ async function renderClip(
       },
     },
   )
-  await cleanupFiles([trackPath, filterPath, assPath])
+  await cleanupFiles([trackPath, filterPath])
   if (ffmpeg.code !== 0) {
     await rm(tmpOut, { force: true })
     throw new Error(`ffmpeg gagal: ${lastLine(ffmpeg.stderr) || `kode keluar ${ffmpeg.code}`}`)
@@ -576,20 +559,6 @@ function parseRequest(body: unknown): JobRequest | null {
     const start = Number(hook.start)
     const end = Number(hook.end)
     const title = typeof hook.title === 'string' ? hook.title.slice(0, 300) : ''
-    const captions: CaptionCue[] = []
-    if (hook.captions !== undefined) {
-      if (!Array.isArray(hook.captions) || hook.captions.length > 600) return null
-      for (const rawCue of hook.captions) {
-        if (!rawCue || typeof rawCue !== 'object' || Array.isArray(rawCue)) return null
-        const cue = rawCue as Record<string, unknown>
-        const cueStart = Number(cue.start)
-        const cueEnd = Number(cue.end)
-        const text = typeof cue.text === 'string' ? cue.text.trim().slice(0, 500) : ''
-        if (!Number.isFinite(cueStart) || !Number.isFinite(cueEnd) || cueEnd <= cueStart) continue
-        if (!text) continue
-        captions.push({ start: cueStart, end: cueEnd, text })
-      }
-    }
     if (
       !Number.isInteger(rank) ||
       rank < 1 ||
@@ -601,7 +570,7 @@ function parseRequest(body: unknown): JobRequest | null {
       end - start > 300
     )
       return null
-    hooks.push({ rank, start, end, title, captions })
+    hooks.push({ rank, start, end, title })
   }
   return { analysisId: record.analysisId.trim(), videoId: record.videoId, hooks }
 }
