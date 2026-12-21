@@ -9,15 +9,64 @@ Focus & Satisfaction" (video `XeN6eGO6FVQ`). Transcript-nya ikut dibundel
 (`src/worker/sampleTranscript.ts`), jadi tombol **Coba contoh podcast** selalu
 bisa dipakai.
 
-## Start and check
+## Cara install dari GitHub
 
-```sh
-bun install
-bun run dev
-bun test
-bun run typecheck
-bun run build
-```
+Repo hanya berisi kode. Video, klip, dan model di `.klipin-data/` tidak ikut,
+semuanya dibuat ulang saat kamu memakai aplikasi.
+
+1. Clone repo lalu masuk ke foldernya:
+
+   ```sh
+   git clone https://github.com/rdhaldiko/klipin.git
+   cd klipin
+   ```
+
+2. Pasang alat yang dibutuhkan (cukup sekali):
+   - [Bun](https://bun.sh) — perintah `bun` harus ada di PATH.
+   - Git, Python 3, dan `ffmpeg` + `ffprobe` (versi 7 atau lebih baru) di PATH.
+   - Pustaka Python untuk unduh video dan deteksi wajah:
+
+     ```sh
+     python -m pip install --user yt-dlp opencv-python-headless
+     ```
+
+3. Pasang dependensi JavaScript:
+
+   ```sh
+   bun install
+   ```
+
+4. Jalankan aplikasi:
+
+   ```sh
+   bun run dev
+   ```
+
+   Buka alamat yang muncul (biasanya `http://localhost:5173`). Database D1
+   lokal dibuat otomatis oleh Wrangler. Di localhost kamu langsung memakai
+   identitas "Local preview" tanpa login. Model deteksi wajah diunduh otomatis
+   saat render pertama.
+
+5. Buka terminal kedua untuk layanan render (wajib untuk membuat klip MP4
+   9:16):
+
+   ```sh
+   bun run render
+   ```
+
+   Kalau port 8788 sudah dipakai, lihat bagian render di bawah.
+
+6. Cek bila perlu:
+
+   ```sh
+   bun test
+   bun run typecheck
+   bun run build
+   ```
+
+Untuk deploy ke Cloudflare, siapkan env `FREEBUFF_CLIENT_ID`,
+`FREEBUFF_ISSUER`, `APP_ORIGIN`, dan `RENDER_SERVICE_URL`. Untuk lokal tidak
+perlu env apa pun.
 
 ## How it works
 
@@ -80,6 +129,10 @@ selesai, lalu putar atau unduh `.mp4` hasilnya. Berkas tersimpan di
 Variabel lingkungan yang dipakai layanan render:
 
 - `RENDER_PORT` (bawaan `8788`), `KLIPIN_DATA_DIR` (bawaan `.klipin-data`).
+  Kalau muncul error `EADDRINUSE` saat `bun run render`, port 8788 sedang
+  dipakai layanan render lain. Hentikan layanan itu, atau pakai port lain:
+  `RENDER_PORT=8790 bun run render`, lalu set
+  `RENDER_SERVICE_URL=http://127.0.0.1:8790` untuk aplikasi.
 - `RENDER_MAX_HEIGHT` (bawaan `1080`), `YTDLP_COOKIES` (berkas cookies Netscape
   bila YouTube meminta login), `YTDLP_CMD` (bawaan `python -m yt_dlp`).
 - Worker memanggil layanan ini lewat `RENDER_SERVICE_URL` (bawaan
